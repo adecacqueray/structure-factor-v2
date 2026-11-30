@@ -37,6 +37,12 @@ import numpy as np
 N, D = 10_000, 2
 x = sf.jittered_lattice(N, D)                # (N, D) points in [0, 1)^D, hyperuniform
 
+
+# ===== Bragg peaks detection: =======
+sf.certify_no_bragg(x)
+
+
+# ===== Full vizualisation ===========
 sf.plot(x)                                   # scatter plot
 sf.plot_structure_factor(x)                  # log-log S(k), raw values + radial average
 ```
@@ -44,10 +50,16 @@ sf.plot_structure_factor(x)                  # log-log S(k), raw values + radial
 Built-in samplers:
 
 ```python
+sf.config.compute.precision = "float32"      # fast, recommanded default. Use float64 for 
+                                             # precise plot if S(k) is very small, essentially 
+                                             # in the stealthy case or for a pure korobov lattice
+
 sf.plot_structure_factor(np.random.rand(N, D))          # Poisson: S = 1
-sf.plot_structure_factor(sf.korobov_lattice(N, D))      # crystal
-sf.plot_structure_factor(sf.jittered_lattice(N, D))     # noisy crystal (hyperuniform, free of Bragg peaks)
+sf.plot_structure_factor(sf.jittered_lattice(N, D))     # noisy crystal (hyperuniform yet free of Bragg peaks)
 sf.plot_structure_factor(sf.curled_lattice(N, D))       # curl noise (iid jitter replaced by a divergence-free perturbation)
+
+sf.config.compute.precision = "float64"
+sf.plot_structure_factor(sf.korobov_lattice(N, D))      # pure crystal, stealthy (yet with bragg peaks)
 ```
 
 ![example](example.png)
@@ -78,10 +90,28 @@ sf.plot_structure_factor(x, trust_boundary="both")
 
 ---
 
-## Backends, precision and tolerance
+## Settings: `sf.config`
 
-The structure factor computation takes `backend`, `precision` and `nufft_tolerance` arguments,
-assuming the backend's dependencies are properly installed:
+To keep the API simple and easy to use, functions expose only the essential parameters as arguments. All other settings can be configured at the module level through `sf.config`, where they are organized by topic.
+
+These include precision, computational backend, NUFFT tolerance, Kaiser parameters, Bragg threshold, plotting options, lattice parameters, and more. Settings defined in `sf.config` apply globally to all subsequent function calls.
+
+
+```python
+# ======== config =====================
+sf.config.compute.precision = "float64"   # default "auto": float32 (much faster) iff the input points are float32
+sf.config.compute.backend = "torch"       # default "auto", see the table below
+sf.config.taper.beta = 5                  # Kaiser parameter, default None: automatic
+sf.config.bragg.threshold = 50            # S >= threshold: Bragg peak (default 100)
+#and so one...
+# ======== reset =======================
+sf.config.reset()                         # back to the defaults
+```
+
+Sections: `compute`, `nufft`, `direct_sums`, `wave_vectors`, `taper`, `bragg`, `average`,
+`plot`, `lattice`, `curl_noise` (each setting is documented in `structure_factor_v2/config.py`).
+
+Backends (`sf.config.compute.backend`), assuming their dependencies are installed:
 
 | `backend`     | method                                   | dimensions          |
 |---------------|------------------------------------------|---------------------|

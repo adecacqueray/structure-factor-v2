@@ -14,6 +14,8 @@ from collections import Counter
 
 import numpy as np
 
+from .config import config
+
 
 # ── Integer points ────────────────────────────────────────────────────────────
 
@@ -31,7 +33,7 @@ def half_cube(K: int, D: int) -> np.ndarray:
 
 
 def cube_wave_vectors(K: int, D: int, stride: int = 1, K_in: int | None = None) -> np.ndarray:
-    """The wave vectors of `generalised_nufft.cube_sums`: n = stride * m, 0 < |m|_inf <= K,
+    """The wave vectors of `nufftgen.cube_sums`: n = stride * m, 0 < |m|_inf <= K,
     |m|_inf > K_in (if given), one per pair {n, -n}, int64."""
     m = half_cube(K, D)
     if K_in is not None:
@@ -117,11 +119,13 @@ def _sample_orbit(r2: int, D: int, n: int, rng) -> np.ndarray:
     return found
 
 
-def orbit_wave_vectors(r2_max: int, D: int, n_max: int, seed=0) -> np.ndarray:
+def orbit_wave_vectors(r2_max: int, D: int) -> np.ndarray:
     """For every orbit |k|^2 = r2, r2 = 1 .. r2_max, the same number n_max // r2_max of wave
     vectors (at least 1), one per pair {k, -k}, drawn uniformly on the orbit; every vector
-    of the orbits that hold fewer. int64, sorted by |k|^2."""
-    rng = np.random.default_rng(seed)
+    of the orbits that hold fewer. int64, sorted by |k|^2.
+    n_max, seed: config.wave_vectors.n_max, .orbit_seed."""
+    n_max = config.wave_vectors.n_max
+    rng = np.random.default_rng(config.wave_vectors.orbit_seed)
     r2_max = int(r2_max)
     per_orbit = max(1, int(n_max) // max(r2_max, 1))
     out = []

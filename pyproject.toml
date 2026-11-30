@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name        = "structure-factor-v2"
-version     = "2.1.0"
+version     = "2.2.0"
 description = "Structure factor S(k) of point sets in the unit cube: scattering intensity, Kaiser taper, NUFFT, plots"
 readme      = "README.md"
 license     = { text = "MIT" }
@@ -17,6 +17,7 @@ keywords = [
     "point process",
     "power spectrum",
     "Kaiser taper",
+    "curl noise",
     "NUFFT",
     "finufft",
 ]
@@ -28,6 +29,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -62,8 +64,6 @@ packages = ["src/structure_factor_v2"]
 [tool.hatch.build]
 exclude = [
     "**/*.ipynb",
-    "**/*.jpg",
-    "**/*.png",
     "**/__pycache__",
 ]
 

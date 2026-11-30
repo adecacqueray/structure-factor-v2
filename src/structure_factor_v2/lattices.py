@@ -44,92 +44,61 @@ implementation below is independent).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from math import gcd
 
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["korobov_lattice", "jittered_lattice", "curled_lattice", "curl_noise"]
+from .config import config
+
+__all__ = ["korobov_lattice", "jittered_lattice", "curled_lattice"]
+
+twopi = 2 * np.pi
 
 
-@dataclass
-class CurlNoiseConfig:
-    """Defaults of curled_lattice (see the module docstring for how they were tuned)."""
-    dt_base: float = 0.45              # dt = dt_base + dt_per_dim * D (RMS displacement, spacings)
-    dt_per_dim: float = 0.15
-    noise_scale: float = 5.0           # wavelength of the field, in spacings N^(-1/D) ...
-    min_wave_number: float = 1.25      # ... capped so that k_0 = N^(1/D) / noise_scale >= this
-    n_modes: int = 256
-    bandwidth: float = 0.3
-    n_steps: int = 1
-    point_chunk: int = 50_000          # points per evaluation of the field
-
-    def dt(self, D: int) -> float:
-        return self.dt_base + self.dt_per_dim * D
-
-    def scale(self, N: int, D: int) -> float:
-        return min(self.noise_scale, N ** (1.0 / D) / self.min_wave_number)
-
-
-curl_noise = CurlNoiseConfig()
-
-
-def jittered_lattice(N: int, D: int, seed=None, max_candidates: int | None = 100) -> NDArray:
+def jittered_lattice(N: int, D: int, seed=None) -> NDArray:
     """
     A Korobov lattice of N points, randomly translated, each point moved uniformly in its own
     fundamental cell (LLL-reduced parallelepiped, see the module docstring): exactly one point
     per cell, no Bragg peak. seed: int, numpy Generator or None.
+    Settings: config.lattice.
     """
     rng = np.random.default_rng(seed)
-    z = _korobov_generator(N, D, rng, max_candidates)
+    z = _korobov_generator(N, D, rng)
     cell = _reduced_cell(z, N)                                       # (D, D), rows: basis of L
     x = _lattice_points(z, N) + rng.random(D) + rng.random((N, D)) @ cell
     return x % 1.0
 
 
-def curled_lattice(N: int, D: int, noise_scale: float | None = None, dt: float | None = None,
-                   n_modes: int | None = None, bandwidth: float | None = None,
-                   n_steps: int | None = None, seed=None,
-                   max_candidates: int | None = 100) -> NDArray:
+def curled_lattice(N: int, D: int, seed=None) -> NDArray:
     """
     A Korobov lattice of N points, randomly shifted, then moved along a random periodic
     divergence-free field (curl noise jittering, see the module docstring). Any D; tuned for
-    D = 2 .. 5. Every None parameter takes its default from `curl_noise`.
-
-    noise_scale : wavelength of the field, in lattice spacings N^(-1/D) (larger: smoother
-                  flow, but towards a warped crystal). Default min(5, N^(1/D) / 1.25).
-    dt          : length of the flow = RMS displacement, in lattice spacings (not the dt of
-                  the paper). Smaller keeps Bragg peaks (below ~0.4 + 0.15 D), larger brings
-                  the points closer to each other. Default 0.45 + 0.15 D.
-    n_modes     : number of random Fourier modes of the field (default 256; 64 is enough in
-                  2D/3D and faster).
-    bandwidth   : relative spread of |k_m| around N^(1/D) / noise_scale (default 0.3).
-    n_steps     : RK4 steps (default 1: the paper's direct method; more: closer to the exact flow).
-    seed        : int, numpy Generator or None.
+    D = 2 .. 5. seed: int, numpy Generator or None.
+    Settings: config.curl_noise (flow length, wavelength and spectrum of the field),
+    config.lattice.
     """
-    cfg = curl_noise
-    noise_scale = cfg.scale(N, D) if noise_scale is None else noise_scale
-    dt = cfg.dt(D) if dt is None else dt
-    n_modes = cfg.n_modes if n_modes is None else n_modes
-    bandwidth = cfg.bandwidth if bandwidth is None else bandwidth
-    n_steps = cfg.n_steps if n_steps is None else n_steps
+    cfg = config.curl_noise
+    noise_scale, dt = cfg.scale(N, D), cfg.dt(D)
     rng = np.random.default_rng(seed)
-    z = _korobov_generator(N, D, rng, max_candidates)
-    x = (_lattice_points(z, N) + rng.random(D)) % 1.0
-    k, u, phase = _solenoidal_modes(N, D, noise_scale, n_modes, bandwidth, rng)
-    h = dt * N ** (-1.0 / D) / n_steps
+    z = _korobov_generator(N, D, rng)
+    x = ((_lattice_points(z, N) + rng.random(D)) % 1.0)
+    k, u, phase = _solenoidal_modes(N, D, noise_scale, cfg.n_modes, cfg.bandwidth, rng)
+    def f32(x): #float32 speedup (no noticeable side effect)
+        return x.astype(np.float32)
+    h = dt * N ** (-1.0 / D) 
+    hu = h * u
+    twopikt = np.ascontiguousarray(twopi * k.T)
+    x, twopikt, hu, phase = f32(x), f32(twopikt), f32(hu), f32(phase)
     chunk = cfg.point_chunk
-    for s in range(0, N, chunk):
+    for s in range(0, N, chunk):         # one RK4 step per chunk
         y = x[s:s + chunk]
-        for _ in range(n_steps):
-            a = h * _velocity(y, k, u, phase)
-            b = h * _velocity(y + a / 2, k, u, phase)
-            c = h * _velocity(y + b / 2, k, u, phase)
-            d = h * _velocity(y + c, k, u, phase)
-            y = y + (a + 2 * b + 2 * c + d) / 6
-        x[s:s + chunk] = y
-    return x % 1.0
+        a = _velocity(y, twopikt, hu, phase)
+        b = _velocity(y + a / 2, twopikt, hu, phase)
+        c = _velocity(y + b / 2, twopikt, hu, phase)
+        d = _velocity(y + c, twopikt, hu, phase)
+        x[s:s + chunk] = y + (a + 2 * b + 2 * c + d) / 6
+    return x.astype(np.float64) % 1.0
 
 
 def _solenoidal_modes(N: int, D: int, noise_scale: float, n_modes: int, bandwidth: float, rng):
@@ -142,36 +111,40 @@ def _solenoidal_modes(N: int, D: int, noise_scale: float, n_modes: int, bandwidt
     k = np.rint(radii * dirs)
     k = k[np.any(k != 0, axis=1)]
     if len(k) == 0:
-        raise ValueError(f"noise_scale={noise_scale} is too large for N={N}: no wave vector left")
+        raise ValueError(f"noise_scale={noise_scale} is too large for N={N}: no wave vector left "
+                         "(see config.curl_noise)")
     u = rng.normal(size=k.shape)
     u -= (u * k).sum(1, keepdims=True) / (k * k).sum(1, keepdims=True) * k   # u_m orthogonal to k_m
     u *= np.sqrt(2.0 / len(k)) / np.linalg.norm(u, axis=1, keepdims=True)
-    return k, u, rng.uniform(0.0, 2.0 * np.pi, len(k))
+    return k, u, rng.uniform(0.0, twopi, len(k))
 
 
-def _velocity(x, k, u, phase):
+def _velocity(x, twopikt, u, phase):
     """sum_m u_m cos(2 pi k_m.x + phase_m), shape of x."""
-    return np.cos(2.0 * np.pi * (x @ k.T) + phase) @ u
+    A = x @ twopikt + phase                     # (n, M), computed in place below
+    A += phase
+    np.cos(A, out=A)
+    return A @ u
 
 
 # ── Korobov lattice ───────────────────────────────────────────────────────────
 
-def korobov_lattice(N: int, D: int, shift: bool = True, seed=None,
-                    max_candidates: int | None = 100) -> NDArray:
+def korobov_lattice(N: int, D: int, shift: bool = True, seed=None) -> NDArray:
     """
-    N points of a Korobov lattice, generator chosen among max_candidates random ones (all if
-    None), with a random toroidal shift if `shift`. seed: int, numpy Generator or None
-    (reproducible for a given int).
+    N points of a Korobov lattice, generator chosen among config.lattice.max_candidates
+    random ones (all if None), with a random toroidal shift if `shift`. seed: int, numpy
+    Generator or None (reproducible for a given int).
     """
     rng = np.random.default_rng(seed)
-    points = _lattice_points(_korobov_generator(N, D, rng, max_candidates), N)
+    points = _lattice_points(_korobov_generator(N, D, rng), N)
     if shift:
         points = (points + rng.random(D)) % 1.0
     return points
 
 
-def _korobov_generator(N: int, D: int, rng, max_candidates: int | None) -> np.ndarray:
-    """Best generator z among max_candidates random ones (all if None)."""
+def _korobov_generator(N: int, D: int, rng) -> np.ndarray:
+    """Best generator z among config.lattice.max_candidates random ones (all if None)."""
+    max_candidates = config.lattice.max_candidates
     candidates = [a for a in range(2, N) if gcd(a, N) == 1]
     if max_candidates is not None and len(candidates) > max_candidates:
         candidates = sorted(rng.choice(candidates, size=max_candidates, replace=False))

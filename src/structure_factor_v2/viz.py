@@ -8,7 +8,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from numpy.typing import NDArray
 
-from .structure_factor import CFG, structure_factor_and_average, tapered_kmin
+from .config import config
+from .structurefactor import certify_no_bragg, structure_factor_and_average
 
 
 def _show_or_return(fig, axes, return_fig: bool):
@@ -25,15 +26,15 @@ def plot(
     max_points: int = 30_000,
     ax: plt.Axes | None = None,
     return_fig: bool = False,
-    figsize: tuple = (8, 8),
     **scatter_kw,
 ) -> tuple[plt.Figure, plt.Axes] | None:
     """
     Scatter plot of a point set (N, D), or (N, K, D) flattened. Only the first 3 coordinates
     are shown (a 3D plot if D >= 3).
 
-    auto_zoom : show a random sub-box holding about max_points points (large sets stay readable).
-    ax : existing axes (with projection="3d" for 3D data). Otherwise a new figure of figsize.
+    auto_zoom : show a random sub-box holding aboutmax_points points.
+    ax : existing axes (with projection="3d" for 3D data). Otherwise a new figure of
+         config.plot.figsize.
     return_fig : return (fig, ax) instead of calling plt.show().
     **scatter_kw : forwarded to ax.scatter (color, s, alpha...).
     """
@@ -52,7 +53,7 @@ def plot(
     kw.update(scatter_kw)
 
     if ax is None:
-        fig = plt.figure(figsize=figsize)
+        fig = plt.figure(figsize=config.plot.figsize)
         if D == 2:
             ax = fig.add_subplot(111)
         else:
@@ -71,19 +72,11 @@ def plot(
 
 def plot_structure_factor(
     points: NDArray,
-    nmax_wave_vectors: int = 30_000,
-    precision: str = "float64",
-    detect_peaks: bool = True,
+    trust_boundary: bool | str = True,
+    detect_peaks: str = "partial",
     ax: plt.Axes | None = None,
     return_fig: bool = False,
     title: str = None,
-    trust_boundary: bool | str = True,
-    margin: float | None = None,
-    beta: float | None = None,
-    backend: str = "auto",
-    nufft_tolerance: float | str = "auto",
-    device: str = "auto",
-    resolution: int = 30_000,
     **plot_kw,
 ) -> tuple[plt.Figure, plt.Axes] | None:
     """
@@ -92,39 +85,36 @@ def plot_structure_factor(
     S is estimated by the scattering intensity on the integer wave vectors up to 2 N^(1/D);
     k is normalised so that k = 1 is the inter-particle wave number N^(1/D). Raw values are
     shown in grey, their smoothed radial average as a curve. Every mode of the cube
-    |n|_inf <= N^(1/D) is computed (it contains a Bragg peak of any lattice, by Minkowski),
-    then the even modes up to 2 N^(1/D), and so on (see `structure_factor`). For an order-alpha hyperuniform
+    |n|_inf <= N^(1/D) is computed, then the even modes up to 2 N^(1/D),
+    and so on (see `structure_factor`). For an order-alpha hyperuniform
     pattern S(k) ~ k^alpha at small k.
-
-    On top, a separate peak-detector layer (`peaks.detect_peaks`, every mode up to
-    2 Rmin): local peaks (S >= 100 x shell average, violet) and Bragg peaks (S >= 100, red).
-    These modes are chosen for being exceptional, so they never enter the average.
 
     Parameters
     ----------
-    points : (N, D) array in the unit cube (not checked).
-    nmax_wave_vectors : D > CONFIG.max_exhaustive_D only: budget of wave vectors, shared
-        equally between the orbits |n| = cst (see `structure_factor`).
-    precision : "float32", or "float64" (much slower) to resolve S below ~1e-10.
-    detect_peaks : bool, whether to add the bragg peak-detector layer:
-        S >= 100*local_S get grey, S >= 100 get red
+    points : (N, D) array in the unit cube.
+    trust_boundary : True, False or "both".
+        True: plain estimate on the full cube, for eg patterns that are periodic.
+        False: The estimate is debiased with a Kaiser taper.
+                Compensate potential boundary effects.
+        "both": plot both plain estimator and kaiser-tapered one.
+    detect_peaks : "off", "partial" or "full", whether to add the bragg peak-detector layer:
+        S >= threshold * local_S get grey, S >= threshold get red (config.bragg.threshold).
+        "partial" is instant (just visualy highlights the peaks among the already computed modes),
+        "full" may be slow in high D but will find any bragg peak in the exhaustive
+        cube |n|_inf <= N^(1/D).
     ax, return_fig : draw on existing axes; return (fig, ax) instead of showing.
     title : default depends on trust_boundary.
-    trust_boundary : True, False or "both".
-        True: plain estimate, for patterns that are periodic on the unit torus.
-        False: for a window cut out of a larger pattern. The points are restricted to
-        [m, 1 - m)^D (m = margin) and the estimate is debiased with a Kaiser taper.
-        "both": plot both estimates.
-    margin : default structure_factor_v2.CONFIG.margin (0.1), trust_boundary=False only.
-    beta : Kaiser parameter, trust_boundary=False only. Larger: less leakage (~exp(-2 beta)),
-        coarser resolution at small k. None: automatic (`structure_factor.auto_beta`).
-    backend, nufft_tolerance, device : Fourier sums, as in `structure_factor`.
-    resolution: not used (old keyword for nmax_wave_vectors, name was ambiguous)
-    **plot_kw : forwarded to ``ax.loglog`` for the smoothed curve.
+    **plot_kw : forwarded to ``ax.loglog``.
+
+    Settings: as `structure_factor` (precision, backend, tolerance, Kaiser beta, wave
+    vectors), plus config.average, config.bragg and config.plot.
     """
     pts = np.asarray(points).reshape(-1, np.asarray(points).shape[-1])
     N, D = pts.shape
-    k_right = 2.0
+
+    if detect_peaks not in ("off", "partial", "full"):
+        raise ValueError(f"detect_peaks must be 'off', 'partial' or 'full', got {detect_peaks!r}")
+
 
     if isinstance(trust_boundary, str):
         if trust_boundary != "both":
@@ -149,20 +139,8 @@ def plot_structure_factor(
 
     for trust in modes:
         # --- Compute structure factor and averages ---
-        k, S, kgroup, Sgroup = structure_factor_and_average(
-            pts, nmax_wave_vectors=nmax_wave_vectors, precision=precision,
-            trust_boundary=trust, margin=margin, beta=beta,
-            backend=backend, nufft_tolerance=nufft_tolerance, device=device,
-        )
-        if not trust:
-            # nothing is shown below the resolution limit of the taper
-            kmin = tapered_kmin(N, D, margin, beta)
-            keep, keep_g = k >= kmin, kgroup >= kmin
-            k, S, kgroup, Sgroup = k[keep], S[keep], kgroup[keep_g], Sgroup[keep_g]
-            if len(kgroup) < 2:
-                warnings.warn("trust_boundary=False: no wave number above the resolution "
-                              "limit (too few points in the truncated window); curve not drawn.")
-                continue
+        k, S, kgroup, Sgroup, bigS, braggS = structure_factor_and_average(pts, trust)
+        S = S.clip(min=Sgroup.min()) #very small values would artificially distort the log log plot
 
         # --- Scatter (raw values) ---
         # single mode: neutral grays; 'both': same hue as the smoothed curve,
@@ -173,35 +151,45 @@ def plot_structure_factor(
             c_light, c_dark = "#b8c4d0", "#6b7f94"
         else:
             c_light, c_dark = "#d8c7b6", "#9c8068"
-        Sgroup_interp = np.exp(np.interp(np.log(k), np.log(kgroup), np.log(Sgroup)))
-        bigS = S >= 100 * Sgroup_interp
-        braggS = S >= 100
-        # display only: at most CFG.max_display raw values, every peak kept
+        # display only: at most config.plot.max_display raw values, every peak kept
         peak = bigS | braggS
         rest = np.flatnonzero(~peak)
-        n_rest = max(0, CFG.max_display - int(peak.sum()))
+        n_rest = max(0, config.plot.max_display - int(peak.sum()))
         if len(rest) > n_rest:
             rest = np.random.default_rng(0).choice(rest, n_rest, replace=False)
         shown = np.zeros(len(k), dtype=bool)
         shown[rest] = True
         shown |= peak
         ax.scatter(k[shown], S[shown], s=5, color=c_light, alpha=0.6, zorder=2)
-        if detect_peaks:
+        if detect_peaks in ("partial", "full"):
             ax.scatter(k[bigS], S[bigS], s=20, color=c_dark, alpha=1.0, zorder=2)
             if np.any(braggS):
-                ax.scatter(k[braggS], S[braggS], s=30, color="red", alpha=1.0, zorder=2, label = "S >= 100")
-
+                ax.scatter(k[braggS], S[braggS], s=30, color="red", alpha=1.0, zorder=2, label = f"S >= {config.bragg.threshold:g}")
 
         # --- Smoothed curve ---
         curve_kw = {"color": "tab:blue", "zorder": 3, "label": None,
                     "marker": "o", "markersize": 2, "linewidth": 2}
         curve_kw.update(plot_kw)
         if both:
-            curve_kw["label"] = "boundary trusted" if trust else "truncated + taper"
+            curve_kw["label"] = "boundary trusted" if trust else "Kaiser taper"
             if not trust:
                 curve_kw["color"] = "tab:orange"
                 curve_kw["zorder"] = 4
         ax.loglog(kgroup, Sgroup, **curve_kw)
+
+    # --- Full Bragg detection on |n|_inf <= N^(1/D), when the orbits only sample it ---
+    # (D <= max_exhaustive_D: every mode of the cube is already computed above)
+    if detect_peaks == "full" and D > config.wave_vectors.max_exhaustive_D:
+        if config.bragg.full_warning and N >= 50_000 and D >= 7:
+            warnings.warn("plot_structure_factor: full detect_peaks activated, might be slow. "
+                          "Silence with config.bragg.full_warning = False.",
+                          RuntimeWarning, stacklevel=2)
+        _, _, kint, S_exact = certify_no_bragg(pts)
+        peak = S_exact >= config.bragg.threshold
+        if np.any(peak):
+            ax.scatter(np.sqrt((kint[peak] ** 2).sum(axis=1)) / N ** (1.0 / D), S_exact[peak],
+                       s=30, color="red", alpha=1.0, zorder=2,
+                       label=f"S >= {config.bragg.threshold:g}")
 
     if ax.get_legend_handles_labels()[1]:
         ax.legend(loc="upper left")   # loc="best" is slow with many points
@@ -210,14 +198,14 @@ def plot_structure_factor(
     if own_fig:
         ax.axvline(1, color="green", linewidth=2, alpha=0.2, zorder=1)
         ax.axhline(1, color="green", linewidth=2, alpha=0.2, zorder=1)
-        ax.set_xlim(right=k_right)
+        ax.set_xlim(right=config.plot.k_right)
         ax.set_xlabel(r"$k$")
         ax.set_ylabel(r"$S(k)$")
 
     if both:
-        default_title = "Structure factor (log-log): boundary trusted vs truncated + taper"
+        default_title = "Structure factor (log-log): boundary trusted vs Kaiser taper"
     elif not modes[0]:
-        default_title = "Structure factor (log-log, truncated + Kaiser taper)"
+        default_title = "Structure factor (log-log, Kaiser taper)"
     else:
         default_title = "Structure factor (log-log, scattering intensity)"
     ax.set_title(title or default_title)
