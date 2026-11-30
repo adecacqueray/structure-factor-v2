@@ -80,7 +80,7 @@ sf.plot_structure_factor(sf.korobov_lattice(N, D))      # pure crystal, stealthy
 
 | `trust_boundary` | When                                                                                     |
 |------------------|------------------------------------------------------------------------------------------|
-| `True`           | Default: the points compensate for boundary effects by themselves (e.g. they are periodic) |
+| `True`           | Default: the points are boundary aware (e.g. they are periodic and thus self compensate boundary effects) |
 | `False`          | The points need a procedure to compensate for boundary effects (here, a Kaiser taper)    |
 | `"both"`         | Compare the two estimators                                                               |
 
