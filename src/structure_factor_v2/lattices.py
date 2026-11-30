@@ -122,7 +122,6 @@ def _solenoidal_modes(N: int, D: int, noise_scale: float, n_modes: int, bandwidt
 def _velocity(x, twopikt, u, phase):
     """sum_m u_m cos(2 pi k_m.x + phase_m), shape of x."""
     A = x @ twopikt + phase                     # (n, M), computed in place below
-    A += phase
     np.cos(A, out=A)
     return A @ u
 
