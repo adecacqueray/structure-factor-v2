@@ -68,7 +68,7 @@ sf.plot_structure_factor(sf.korobov_lattice(N, D))      # pure crystal, stealthy
 
 ## Normalisation conventions
 
-- `structure-factor-v2` only accepts points in the unit cube $[0, 1)^D$. If your points live in
+- `structure-factor-v2` only accepts points in the unit cube $[0, 1)^D$. If the points live in
   another domain, first extract a cubic sub-window, rescale it to $[0, 1)^D$, and use
   `trust_boundary=False` (see below) to compensate for the induced boundary effects.
 - To make plots comparable across $N$ and $D$, the x-axis shows $|k| / N^{1/D}$: an abscissa of 1
