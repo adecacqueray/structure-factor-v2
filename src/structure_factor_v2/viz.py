@@ -146,11 +146,11 @@ def plot_structure_factor(
         # single mode: neutral grays; 'both': same hue as the smoothed curve,
         # bluish gray (trusted, tab:blue) / orangish gray (tapered, tab:orange)
         if not both:
-            c_light, c_dark = "lightgray", "gray"
+            c_light, c_dark = "lightgray", "lightgray"
         elif trust:
-            c_light, c_dark = "#b8c4d0", "#6b7f94"
+            c_light, c_dark = "#b8c4d0", "#b8c4d0"
         else:
-            c_light, c_dark = "#d8c7b6", "#9c8068"
+            c_light, c_dark = "#d8c7b6", "#d8c7b6"
         # display only: at most config.plot.max_display raw values, every peak kept
         peak = bigS | braggS
         rest = np.flatnonzero(~peak)
@@ -162,7 +162,7 @@ def plot_structure_factor(
         shown |= peak
         ax.scatter(k[shown], S[shown], s=5, color=c_light, alpha=0.6, zorder=2)
         if detect_peaks in ("partial", "full"):
-            ax.scatter(k[bigS], S[bigS], s=20, color=c_dark, alpha=1.0, zorder=2)
+            ax.scatter(k[bigS], S[bigS], s=10, color=c_dark, alpha=1.0, zorder=2)
             if np.any(braggS):
                 ax.scatter(k[braggS], S[braggS], s=30, color="red", alpha=1.0, zorder=2, label = f"S >= {config.bragg.threshold:g}")
 
