@@ -7,10 +7,10 @@
 **Structure factor $S(k)$ of point sets in the unit cube $[0, 1)^D$**, estimated by the
 scattering intensity, with fast transforms (finufft / cufinufft) and ready-made log-log plots.
 
-For a point set $(x_j)_{1 \le j \le N} \subset [0, 1)^D$, the structure factor (or power spectrum) is
+For a point set $(x_j)_{1 \le j \le N} \subset [0, 1)^D$, the structure factor (or power spectrum) can be estimated with the `scattering intensity`:
 
 ```math
-S(k) = \frac{1}{N} \left| \sum_{j=1}^{N} e^{-2i\pi \langle k, x_j \rangle} \right|^2,
+S(k) \simeq \frac{1}{N} \left| \sum_{j=1}^{N} e^{-2i\pi \langle k, x_j \rangle} \right|^2,
 \qquad k \in \mathbb{Z}^D \setminus \{0\}.
 ```
 
