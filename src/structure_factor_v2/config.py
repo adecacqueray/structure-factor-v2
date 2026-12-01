@@ -90,7 +90,7 @@ class WaveVectorConfig(_Section):
 
 @dataclass
 class TaperConfig(_Section):
-    beta: float | None = None        # Kaiser parameter; larger: less leakage (~exp(-2 beta)),
+    beta: float | None = 15.0        # Kaiser parameter; larger: less leakage (~exp(-2 beta)),
                                      # coarser resolution (~beta / pi modes). None: automatic,
                                      # min(max_beta, pi N^(1/D) / 4)
     max_beta: float = 15.0           # leakage ~exp(-2 * 15) ~ 1e-13
