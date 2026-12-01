@@ -39,7 +39,7 @@ from __future__ import annotations
 import numpy as np
 
 from .backend import _complex, _load, _real, nufft_backend, resolve_precision, resolve_tolerance
-from .config import config
+from .config import get_config
 from .torus import half_cube, integer_grid
 
 __all__ = ["cube_sums", "cube_max_intensity", "multiscale_cube_sums", "level_strides"]
@@ -60,7 +60,7 @@ def _slices(D: int, K: int) -> np.ndarray:
 
 
 def _batch_size(N: int, b: int, d: int, n_tasks: int) -> int:
-    c = config.nufft
+    c = get_config().nufft
     return max(1, min(c.max_batch, c.max_batch_weights // max(N, 1), c.max_batch_modes // b ** d,
                       n_tasks))
 
@@ -87,7 +87,7 @@ class _BatchedNufft:
             self.xp, self.to_np = np, np.asarray
         self.N, self.d = u.shape
         self.real, self.dtype, self.tol = _real(precision), _complex(precision), tol
-        chunk = config.nufft.points_per_call
+        chunk = get_config().nufft.points_per_call
         self.chunks = [(s, min(s + chunk, self.N)) for s in range(0, self.N, chunk)]
         self.u = [[self.xp.asarray(np.ascontiguousarray(2.0 * np.pi * u[s:e, a], dtype=self.real))
                    for a in range(self.d)] for s, e in self.chunks]
@@ -207,7 +207,7 @@ def cube_sums(
         D = np.asarray(points).shape[-1]
         return (np.zeros((0, D), dtype=np.int64),
                 np.zeros(0, dtype=_complex(resolve_precision("auto", points))))
-    st = _CubeSetup(points, K, weights, stride, config.nufft.tolerance)
+    st = _CubeSetup(points, K, weights, stride, get_config().nufft.tolerance)
     D = st.D
 
     grid_inf = np.abs(st.grid).max(axis=1)

@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from numpy.typing import NDArray
 
-from .config import config
+from .config import configurable, get_config
 from .structurefactor import certify_no_bragg, structure_factor_and_average
 
 
@@ -20,6 +20,7 @@ def _show_or_return(fig, axes, return_fig: bool):
     return None
 
 
+@configurable
 def plot(
     points: NDArray,
     auto_zoom: bool = False,
@@ -37,6 +38,8 @@ def plot(
          config.plot.figsize.
     return_fig : return (fig, ax) instead of calling plt.show().
     **scatter_kw : forwarded to ax.scatter (color, s, alpha...).
+    
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
     """
     pts = np.asarray(points).reshape(-1, np.asarray(points).shape[-1])
     D = min(pts.shape[-1], 3)
@@ -53,7 +56,7 @@ def plot(
     kw.update(scatter_kw)
 
     if ax is None:
-        fig = plt.figure(figsize=config.plot.figsize)
+        fig = plt.figure(figsize=get_config().plot.figsize)
         if D == 2:
             ax = fig.add_subplot(111)
         else:
@@ -70,6 +73,7 @@ def plot(
     return _show_or_return(fig, ax, return_fig)
 
 
+@configurable
 def plot_structure_factor(
     points: NDArray,
     trust_boundary: bool | str = True,
@@ -106,8 +110,7 @@ def plot_structure_factor(
     title : default depends on trust_boundary.
     **plot_kw : forwarded to ``ax.loglog``.
 
-    Settings: as `structure_factor` (precision, backend, tolerance, Kaiser beta, wave
-    vectors), plus config.average, config.bragg and config.plot.
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
     """
     pts = np.asarray(points).reshape(-1, np.asarray(points).shape[-1])
     N, D = pts.shape
@@ -154,7 +157,7 @@ def plot_structure_factor(
         # display only: at most config.plot.max_display raw values, every peak kept
         peak = bigS | braggS
         rest = np.flatnonzero(~peak)
-        n_rest = max(0, config.plot.max_display - int(peak.sum()))
+        n_rest = max(0, get_config().plot.max_display - int(peak.sum()))
         if len(rest) > n_rest:
             rest = np.random.default_rng(0).choice(rest, n_rest, replace=False)
         shown = np.zeros(len(k), dtype=bool)
@@ -164,7 +167,7 @@ def plot_structure_factor(
         if detect_peaks in ("partial", "full"):
             ax.scatter(k[bigS], S[bigS], s=10, color=c_dark, alpha=1.0, zorder=2)
             if np.any(braggS):
-                ax.scatter(k[braggS], S[braggS], s=30, color="red", alpha=1.0, zorder=2, label = f"S >= {config.bragg.threshold:g}")
+                ax.scatter(k[braggS], S[braggS], s=30, color="red", alpha=1.0, zorder=2, label = f"S >= {get_config().bragg.threshold:g}")
 
         # --- Smoothed curve ---
         curve_kw = {"color": "tab:blue", "zorder": 3, "label": None,
@@ -179,17 +182,17 @@ def plot_structure_factor(
 
     # --- Full Bragg detection on |n|_inf <= N^(1/D), when the orbits only sample it ---
     # (D <= max_exhaustive_D: every mode of the cube is already computed above)
-    if detect_peaks == "full" and D > config.wave_vectors.max_exhaustive_D:
-        if config.bragg.full_warning and N >= 50_000 and D >= 7:
+    if detect_peaks == "full" and D > get_config().wave_vectors.max_exhaustive_D:
+        if get_config().bragg.full_warning and N >= 50_000 and D >= 7:
             warnings.warn("plot_structure_factor: full detect_peaks activated, might be slow. "
                           "Silence with config.bragg.full_warning = False.",
-                          RuntimeWarning, stacklevel=2)
+                          RuntimeWarning, stacklevel=3)
         _, _, kint, S_exact = certify_no_bragg(pts)
-        peak = S_exact >= config.bragg.threshold
+        peak = S_exact >= get_config().bragg.threshold
         if np.any(peak):
             ax.scatter(np.sqrt((kint[peak] ** 2).sum(axis=1)) / N ** (1.0 / D), S_exact[peak],
                        s=30, color="red", alpha=1.0, zorder=2,
-                       label=f"S >= {config.bragg.threshold:g}")
+                       label=f"S >= {get_config().bragg.threshold:g}")
 
     if ax.get_legend_handles_labels()[1]:
         ax.legend(loc="upper left")   # loc="best" is slow with many points
@@ -198,7 +201,7 @@ def plot_structure_factor(
     if own_fig:
         ax.axvline(1, color="green", linewidth=2, alpha=0.2, zorder=1)
         ax.axhline(1, color="green", linewidth=2, alpha=0.2, zorder=1)
-        ax.set_xlim(right=config.plot.k_right)
+        ax.set_xlim(right=get_config().plot.k_right)
         ax.set_xlabel(r"$k$")
         ax.set_ylabel(r"$S(k)$")
 

@@ -92,35 +92,44 @@ sf.plot_structure_factor(x, trust_boundary="both")
 
 ## Settings: `sf.config`
 
-To keep the API simple and easy to use, functions expose only the essential parameters as arguments. All other settings can be configured at the module level through `sf.config`, where they are organized by topic.
+To keep the API simple, functions expose only their essential parameters as arguments. All other
+settings (precision, backend, NUFFT tolerance, Kaiser parameters, Bragg threshold, plotting options,
+lattice parameters, ...) live in `sf.config`, organized by topic. They can be changed in two ways:
 
-These include precision, computational backend, NUFFT tolerance, Kaiser parameters, Bragg threshold, plotting options, lattice parameters, and more. Settings defined in `sf.config` apply globally to all subsequent function calls.
-
+- globally, for every subsequent call:
 
 ```python
-# ======== config =====================
 sf.config.compute.precision = "float64"   # default "auto": float32 (much faster) iff the input points are float32
-sf.config.compute.backend = "torch"       # default "auto", see the table below
-sf.config.taper.beta = 5                  # Kaiser parameter, default None: automatic
 sf.config.bragg.threshold = 50            # S >= threshold: Bragg peak (default 100)
-#and so one...
-# ======== reset =======================
+# and so on...
 sf.config.reset()                         # back to the defaults
 ```
 
-Sections: `compute`, `nufft`, `direct_sums`, `wave_vectors`, `taper`, `bragg`, `average`,
-`plot`, `lattice`, `curl_noise` (each setting is documented in `structure_factor_v2/config.py`).
+- locally, for a single call:
 
-Backends (`sf.config.compute.backend`), assuming their dependencies are installed:
+```python
+cfg = sf.config.copy()
+cfg.nufft.tolerance = 1e-10
+sf.plot_structure_factor(points, cfg=cfg)
+```
 
-| `backend`     | method                                   | dimensions          |
-|---------------|------------------------------------------|---------------------|
-| `"finufft"`   | type-1 non-uniform FFT, CPU              | D <= 6 [^slicing]   |
-| `"cufinufft"` | same, GPU                                | D <= 6 [^slicing]   |
-| `"keops"`     | direct sums, pykeops (GPU if available)  | any                 |
-| `"torch"`     | direct sums, torch (CUDA if available)   | any                 |
-| `"numpy"`     | direct sums, numpy                       | any                 |
-| `"cupy"`      | direct sums, cupy                        | any                 |
+## Backend: `sf.config.compute.backend`
+
+The backend strongly affects speed. Assuming their dependencies are installed, the following
+backends are supported:
+
+| `backend`     | method                                  | dimensions          | CPU/GPU | 
+|---------------|-----------------------------------------|---------------------|---------|
+| `"finufft"`   | non-uniform FFT                         | D <= 6              | CPU |
+| `"cufinufft"` | non-uniform FFT                         | D <= 6              | GPU |
+| `"keops"`     | direct sums, pykeops                    | any                 | both |
+| `"torch"`     | direct sums, torch                      | any                 | both |
+| `"cupy"`      | direct sums, cupy                       | any                 | GPU |
+| `"numpy"`     | direct sums, numpy                      | any                 | CPU |
+
+The default, `"auto"`, picks:
+- D <= 6: `cufinufft` if a GPU is available, else `finufft` [^slicing];
+- D > 6: the first available of `keops`, `torch`, `cupy`, else `numpy`.
 
 ---
 

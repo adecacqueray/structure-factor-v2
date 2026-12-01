@@ -6,8 +6,9 @@ structure_factor_v2: structure factor S(k) of point sets in the unit cube [0, 1)
 >>> kint, S = sf.structure_factor(points)            # raw scattering intensity
 >>> sf.plot_structure_factor(points)                 # log-log plot, radial average
 >>> sf.config.compute.device = "gpu"                 # settings: see `config`
+>>> sf.structure_factor(points, cfg=my_cfg)          # or for one call only
 """
-from .config import config
+from .config import Config, config, get_config, using_config
 from .lattices import curled_lattice, jittered_lattice, korobov_lattice
 from .structurefactor import (
     certify_no_bragg,
@@ -20,7 +21,7 @@ from .viz import plot, plot_structure_factor
 __all__ = [
     "structure_factor", "structure_factor_and_average", "certify_no_bragg",
     "plot", "plot_structure_factor", "jittered_lattice", "curled_lattice", "korobov_lattice",
-    "config",
+    "config", "Config", "get_config", "using_config",
 ]
 
-__version__ = "2.2.1"
+__version__ = "2.2.2"

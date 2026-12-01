@@ -14,7 +14,7 @@ from collections import Counter
 
 import numpy as np
 
-from .config import config
+from .config import get_config
 
 
 # ── Integer points ────────────────────────────────────────────────────────────
@@ -124,8 +124,8 @@ def orbit_wave_vectors(r2_max: int, D: int) -> np.ndarray:
     vectors (at least 1), one per pair {k, -k}, drawn uniformly on the orbit; every vector
     of the orbits that hold fewer. int64, sorted by |k|^2.
     n_max, seed: config.wave_vectors.n_max, .orbit_seed."""
-    n_max = config.wave_vectors.n_max
-    rng = np.random.default_rng(config.wave_vectors.orbit_seed)
+    n_max = get_config().wave_vectors.n_max
+    rng = np.random.default_rng(get_config().wave_vectors.orbit_seed)
     r2_max = int(r2_max)
     per_orbit = max(1, int(n_max) // max(r2_max, 1))
     out = []

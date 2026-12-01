@@ -30,7 +30,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .config import config
+from .config import get_config
 
 BACKENDS = ("finufft", "cufinufft", "keops", "torch", "numpy", "cupy")
 NUFFT_BACKENDS = ("finufft", "cufinufft")
@@ -88,7 +88,7 @@ def is_available(backend: str) -> bool:
 
 
 def _gpu() -> bool:
-    return config.compute.device.lower() in ("auto", "gpu", "cuda")
+    return get_config().compute.device.lower() in ("auto", "gpu", "cuda")
 
 
 def _auto_nufft() -> str:
@@ -106,7 +106,7 @@ def _auto_direct() -> str:
 def resolve_backend(D: int) -> str:
     """The backend of config.compute.backend used in dimension D: checks a named one, picks
     one for "auto" (D <= 3: (cu)finufft, otherwise a direct-sum backend)."""
-    backend = config.compute.backend
+    backend = get_config().compute.backend
     if backend == "auto":
         return _auto_nufft() if D <= NUFFT_MAX_DIM else _auto_direct()
     if backend not in BACKENDS:
@@ -120,7 +120,7 @@ def resolve_backend(D: int) -> str:
 def nufft_backend() -> str:
     """Backend of the NUFFTs: config.compute.backend if it is "finufft" or "cufinufft",
     otherwise the automatic one."""
-    backend = config.compute.backend
+    backend = get_config().compute.backend
     if backend in NUFFT_BACKENDS:
         _load(backend)
         return backend
@@ -130,7 +130,7 @@ def nufft_backend() -> str:
 def direct_backend() -> str:
     """Backend of the direct sums: config.compute.backend if it is a direct-sum one,
     otherwise the automatic one."""
-    backend = config.compute.backend
+    backend = get_config().compute.backend
     if backend in BACKENDS and backend not in NUFFT_BACKENDS:
         _load(backend)
         return backend
@@ -162,7 +162,7 @@ def resolve_tolerance(tolerance, precision: str) -> float:
     if isinstance(tolerance, str):
         if tolerance != "auto":
             raise ValueError(f"NUFFT tolerance must be a positive float or 'auto', got {tolerance!r}")
-        return float(config.nufft.auto_tolerance[precision])
+        return float(get_config().nufft.auto_tolerance[precision])
     if not tolerance > 0:
         raise ValueError(f"NUFFT tolerance must be positive, got {tolerance!r}")
     return float(tolerance)
@@ -217,7 +217,7 @@ def direct_sums(pts, c, kint, backend: str | None = None) -> np.ndarray:
     kt, ct = asx(k2pi), asx(c)
     M = len(k2pi)
     re, im = asx(np.zeros(M)), asx(np.zeros(M))
-    chunk = max(1, config.direct_sums.chunk_elems // max(M, 1))
+    chunk = max(1, get_config().direct_sums.chunk_elems // max(M, 1))
     for s in range(0, len(pts), chunk):
         phase = asx(pts[s:s + chunk]) @ kt.T                        # (n, M)
         re += ct[s:s + chunk] @ cos(phase)

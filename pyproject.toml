@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name        = "structure-factor-v2"
-version     = "2.2.1"
+version     = "2.2.2"
 description = "Structure factor S(k) of point sets in the unit cube: scattering intensity, Kaiser taper, NUFFT, plots"
 readme      = "README.md"
 license     = { text = "MIT" }

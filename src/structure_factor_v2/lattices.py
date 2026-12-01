@@ -49,19 +49,21 @@ from math import gcd
 import numpy as np
 from numpy.typing import NDArray
 
-from .config import config
+from .config import configurable, get_config
 
 __all__ = ["korobov_lattice", "jittered_lattice", "curled_lattice"]
 
 twopi = 2 * np.pi
 
 
+@configurable
 def jittered_lattice(N: int, D: int, seed=None) -> NDArray:
     """
     A Korobov lattice of N points, randomly translated, each point moved uniformly in its own
     fundamental cell (LLL-reduced parallelepiped, see the module docstring): exactly one point
     per cell, no Bragg peak. seed: int, numpy Generator or None.
     Settings: config.lattice.
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
     """
     rng = np.random.default_rng(seed)
     z = _korobov_generator(N, D, rng)
@@ -70,6 +72,7 @@ def jittered_lattice(N: int, D: int, seed=None) -> NDArray:
     return x % 1.0
 
 
+@configurable
 def curled_lattice(N: int, D: int, seed=None) -> NDArray:
     """
     A Korobov lattice of N points, randomly shifted, then moved along a random periodic
@@ -77,20 +80,21 @@ def curled_lattice(N: int, D: int, seed=None) -> NDArray:
     D = 2 .. 5. seed: int, numpy Generator or None.
     Settings: config.curl_noise (flow length, wavelength and spectrum of the field),
     config.lattice.
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
     """
-    cfg = config.curl_noise
-    noise_scale, dt = cfg.scale(N, D), cfg.dt(D)
+    cn = get_config().curl_noise
+    noise_scale, dt = cn.scale(N, D), cn.dt(D)
     rng = np.random.default_rng(seed)
     z = _korobov_generator(N, D, rng)
     x = ((_lattice_points(z, N) + rng.random(D)) % 1.0)
-    k, u, phase = _solenoidal_modes(N, D, noise_scale, cfg.n_modes, cfg.bandwidth, rng)
+    k, u, phase = _solenoidal_modes(N, D, noise_scale, cn.n_modes, cn.bandwidth, rng)
     def f32(x): #float32 speedup (no noticeable side effect)
         return x.astype(np.float32)
     h = dt * N ** (-1.0 / D) 
     hu = h * u
     twopikt = np.ascontiguousarray(twopi * k.T)
     x, twopikt, hu, phase = f32(x), f32(twopikt), f32(hu), f32(phase)
-    chunk = cfg.point_chunk
+    chunk = cn.point_chunk
     for s in range(0, N, chunk):         # one RK4 step per chunk
         y = x[s:s + chunk]
         a = _velocity(y, twopikt, hu, phase)
@@ -128,11 +132,13 @@ def _velocity(x, twopikt, u, phase):
 
 # ── Korobov lattice ───────────────────────────────────────────────────────────
 
+@configurable
 def korobov_lattice(N: int, D: int, shift: bool = True, seed=None) -> NDArray:
     """
     N points of a Korobov lattice, generator chosen among config.lattice.max_candidates
     random ones (all if None), with a random toroidal shift if `shift`. seed: int, numpy
     Generator or None (reproducible for a given int).
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
     """
     rng = np.random.default_rng(seed)
     points = _lattice_points(_korobov_generator(N, D, rng), N)
@@ -143,7 +149,7 @@ def korobov_lattice(N: int, D: int, shift: bool = True, seed=None) -> NDArray:
 
 def _korobov_generator(N: int, D: int, rng) -> np.ndarray:
     """Best generator z among config.lattice.max_candidates random ones (all if None)."""
-    max_candidates = config.lattice.max_candidates
+    max_candidates = get_config().lattice.max_candidates
     candidates = [a for a in range(2, N) if gcd(a, N) == 1]
     if max_candidates is not None and len(candidates) > max_candidates:
         candidates = sorted(rng.choice(candidates, size=max_candidates, replace=False))

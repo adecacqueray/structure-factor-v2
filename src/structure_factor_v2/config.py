@@ -8,6 +8,17 @@ arguments; everything else is read from `config` at call time and can be changed
 >>> sf.config.compute.precision = "float64"  # instead of reading it from the points
 >>> sf.config.reset()                        # back to the defaults
 
+Every public function also takes `cfg=None`: a Config used instead of the global one for that
+call only (and for everything it calls), without touching `config`:
+
+>>> cfg = sf.config.copy()                   # the current global settings, as a new Config
+>>> cfg.nufft.tolerance = 1e-10
+>>> kint, S = sf.structure_factor(points, cfg=cfg)
+
+Internally, the settings are always read through `get_config()`, which returns that `cfg`
+while such a call runs, and `config` otherwise. The override lives in a context variable:
+it does not leak to other threads or asyncio tasks, and is undone even if the call raises.
+
 A misspelled setting raises an AttributeError instead of being silently ignored.
 
     compute       precision, backend, device of the Fourier sums (every module reads them here)
@@ -23,9 +34,14 @@ A misspelled setting raises an AttributeError instead of being silently ignored.
 """
 from __future__ import annotations
 
+import copy
+import functools
+import inspect
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
 
-__all__ = ["config"]
+__all__ = ["config", "Config", "get_config", "using_config"]
 
 
 class _Section:
@@ -143,5 +159,56 @@ class Config(_Section):
         for f in fields(self):
             object.__setattr__(self, f.name, f.default_factory())
 
+    def copy(self) -> "Config":
+        """An independent (deep) copy: changing it leaves this one untouched."""
+        return copy.deepcopy(self)
+
 
 config = Config()
+
+# ── Local overrides (cfg=...) ─────────────────────────────────────────────────
+
+_active: ContextVar[Config | None] = ContextVar("structure_factor_v2_config", default=None)
+
+
+def get_config() -> Config:
+    """The settings in effect: the `cfg` of the public call being run, else the global `config`."""
+    cfg = _active.get()
+    return config if cfg is None else cfg
+
+
+@contextmanager
+def using_config(cfg: Config | None):
+    """Run a block with `cfg` as the settings in effect (None: keep the current ones)."""
+    if cfg is None:
+        yield get_config()
+        return
+    if not isinstance(cfg, Config):
+        raise TypeError(f"cfg must be a structure_factor_v2 Config (e.g. sf.config.copy()), "
+                        f"got {type(cfg).__name__}")
+    token = _active.set(cfg)
+    try:
+        yield cfg
+    finally:
+        _active.reset(token)
+
+
+def configurable(func):
+    """Decorator of the public functions: their keyword-only argument `cfg` (default None)
+    becomes the settings in effect during the call. Nested calls with cfg=None inherit it."""
+    sig = inspect.signature(func)
+    if "cfg" in sig.parameters:
+        raise TypeError(f"{func.__name__} already has a 'cfg' argument")
+
+    @functools.wraps(func)
+    def wrapper(*args, cfg: Config | None = None, **kwargs):
+        with using_config(cfg):
+            return func(*args, **kwargs)
+
+    # show cfg in help() / autocompletion: keyword-only, before a **kwargs if any
+    params = list(sig.parameters.values())
+    i = next((j for j, p in enumerate(params) if p.kind is p.VAR_KEYWORD), len(params))
+    params.insert(i, inspect.Parameter("cfg", inspect.Parameter.KEYWORD_ONLY, default=None,
+                                       annotation="Config | None"))
+    wrapper.__signature__ = sig.replace(parameters=params)
+    return wrapper

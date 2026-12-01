@@ -40,7 +40,7 @@ from .backend import (
     resolve_backend,
     resolve_precision,
 )
-from .config import config
+from .config import configurable, get_config
 from .nufftgen import cube_max_intensity, level_strides, multiscale_cube_sums
 from .torus import cube_wave_vectors, orbit_wave_vectors
 
@@ -101,7 +101,7 @@ def auto_beta(n_points: int, D: int) -> float:
     certifying a low bulk S(k) in high D requires a huge number of points).
     """
     n_axis = n_points ** (1.0 / D)
-    return float(min(config.taper.max_beta, np.pi * n_axis / 4.0))
+    return float(min(get_config().taper.max_beta, np.pi * n_axis / 4.0))
 
 
 # ── Wave vectors and backends ─────────────────────────────────────────────────
@@ -109,7 +109,7 @@ def auto_beta(n_points: int, D: int) -> float:
 def n_levels() -> int:
     """Number of cube levels (stride 1, 2, 4, ...) needed to reach config.wave_vectors.k_max
     (in units of N^(1/D))."""
-    k_max = config.wave_vectors.k_max
+    k_max = get_config().wave_vectors.k_max
     return 1 + max(0, math.ceil(math.log2(k_max) - 1e-12))
 
 
@@ -128,6 +128,7 @@ def _gaussian_filter1d(x, sigma, truncate=4.0):
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
+@configurable
 def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[np.ndarray, np.ndarray]:
     """
     Estimate S(k) via scattering intensity.
@@ -147,6 +148,7 @@ def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[n
                         exact direct sums)
     config.taper        beta (trust_boundary=False; None: auto_beta(N, D))
     config.wave_vectors k_max, and the budget n_max for D > max_exhaustive_D = 6
+    cfg                 a Config used instead of the global `config` for this call only
 
     Returns
     -------
@@ -158,7 +160,7 @@ def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[n
     ----
     Points must lie in the unit hypercube [0, 1)^D. This is not checked.
     """
-    cc = config.compute
+    cc = get_config().compute
     pts = np.asarray(points)
     precision = resolve_precision(cc.precision, pts)   # "auto": read from the input dtype
     real = _real(precision)
@@ -168,10 +170,10 @@ def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[n
             and ((D >= 4 and N > 10_000) or (D == 3 and N > 100_000))):
         warnings.warn("structure_factor: float64 precision may be slow, consider float32. Silence "
                       "with config.compute.float64_warning = False.",
-                      RuntimeWarning, stacklevel=2)
+                      RuntimeWarning, stacklevel=3)
     taper = not trust_boundary
     if taper:
-        beta = config.taper.beta
+        beta = get_config().taper.beta
         if beta is None:
             beta = auto_beta(N, D)
         weights = _kaiser_weights(pts, beta).astype(real)
@@ -179,9 +181,9 @@ def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[n
         weights = np.ones(N, dtype=real)
 
     kunit = float(N ** (1.0 / D))
-    kmax = config.wave_vectors.k_max * kunit
+    kmax = get_config().wave_vectors.k_max * kunit
 
-    if D <= config.wave_vectors.max_exhaustive_D:   # cubes: all modes, then stride 2, 4, ...
+    if D <= get_config().wave_vectors.max_exhaustive_D:   # cubes: all modes, then stride 2, 4, ...
         K = max(1, int(math.floor(kunit * (1.0 + 1e-12))))
         L = n_levels()
         if resolve_backend(min(D, 3)) in NUFFT_BACKENDS:   # "auto" -> (cu)finufft
@@ -206,17 +208,14 @@ def structure_factor(points: np.ndarray, trust_boundary: bool = True) -> tuple[n
     return kint[order], S[order]
 
 
+@configurable
 def certify_no_bragg(points: np.ndarray) -> tuple[bool, float, np.ndarray, np.ndarray]:
     """
     Certify that S(n) < config.bragg.threshold on every integer wave vector
     0 < |n|_inf <= K, K = floor(N^(1/D)) (plain scattering intensity, as with
     trust_boundary=True).
 
-    Two passes, with fixed settings (they are part of the method, not options):
-    1. screening of the whole cube by NUFFTs in float32, tolerance 1e-2;
-    2. the modes whose estimate reaches threshold / 2 (the screening error stays far below
-       it) are recomputed exactly: direct sums, numpy, float64, original coordinates.
-       There are very few of them, no accelerator is needed.
+    cfg : Config or None. Settings for this call instead of the global `config` (see `config`).
 
     Returns
     -------
@@ -225,7 +224,7 @@ def certify_no_bragg(points: np.ndarray) -> tuple[bool, float, np.ndarray, np.nd
     kint      : (M, D) int, the recomputed wave vectors.
     S         : (M,) float64, their exact S.
     """
-    threshold = float(config.bragg.threshold)
+    threshold = float(get_config().bragg.threshold)
     pts = np.asarray(points)
     pts = pts.reshape(-1, pts.shape[-1])
     N, D = pts.shape
@@ -238,10 +237,11 @@ def certify_no_bragg(points: np.ndarray) -> tuple[bool, float, np.ndarray, np.nd
     return not bool((S >= threshold).any()), S_max, kint, S
 
 
+@configurable
 def structure_factor_and_average(points, trust_boundary: bool = True):
     """
     Structure factor of a point set, raw and radially averaged, ready to plot.
-    See `structure_factor`.
+    See `structure_factor` (including its `cfg` argument).
 
     Returns
     -------
@@ -255,7 +255,7 @@ def structure_factor_and_average(points, trust_boundary: bool = True):
     kunit = N ** (1.0 / D)
     k2_ = (kint ** 2).sum(axis=1)
 
-    bins = config.average.radial_bins
+    bins = get_config().average.radial_bins
     if D in bins:
         groupbin, groupstart = bins[D]
         mask = k2_ >= groupstart
@@ -273,11 +273,11 @@ def structure_factor_and_average(points, trust_boundary: bool = True):
     logk = np.log(kgroup)
     logk_u = np.linspace(logk[0], logk[-1], 1000)
     S_u = np.interp(logk_u, logk, Sgroup)
-    sigma_pixels = (logk[-1] - logk[0]) * config.average.smoothing / (logk_u[1] - logk_u[0])
+    sigma_pixels = (logk[-1] - logk[0]) * get_config().average.smoothing / (logk_u[1] - logk_u[0])
     Sgroup = np.interp(logk, logk_u, _gaussian_filter1d(S_u, sigma_pixels, truncate=4.0))
 
     Sgroup_interp = np.exp(np.interp(np.log(kraw), np.log(kgroup), np.log(Sgroup)))
-    threshold = config.bragg.threshold
+    threshold = get_config().bragg.threshold
     bigS = Sraw >= threshold * Sgroup_interp
     braggS = Sraw >= threshold
     return kraw, Sraw, kgroup, Sgroup, bigS, braggS
